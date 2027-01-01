@@ -69,6 +69,31 @@ const secondaryStatuses: Status[] = ['Draft', 'Approved'];
 const kpiOrder: Status[] = ['Pending review', 'Changes requested', 'Draft', 'Approved'];
 const boardColumns: Status[] = ['Draft', 'Pending review', 'Changes requested', 'Approved'];
 
+const priorityRank: Record<Release['priority'], number> = {
+  High: 0,
+  Medium: 1,
+  Low: 2,
+};
+
+function compareReleases(a: Release, b: Release): number {
+  const rankDiff = priorityRank[a.priority] - priorityRank[b.priority];
+  if (rankDiff !== 0) return rankDiff;
+  return a.reviewDate.localeCompare(b.reviewDate);
+}
+
+function getDueInfo(dateStr: string): { label: string; isOverdue: boolean; isSoon: boolean } {
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const target = new Date(dateStr);
+  const targetUtc = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+
+  if (diffDays < 0) return { label: 'Overdue', isOverdue: true, isSoon: false };
+  if (diffDays === 0) return { label: 'Due today', isOverdue: false, isSoon: true };
+  if (diffDays === 1) return { label: 'Due in 1 day', isOverdue: false, isSoon: true };
+  return { label: `Due in ${diffDays} days`, isOverdue: false, isSoon: diffDays <= 3 };
+}
+
 const avatarToneCount = 6;
 
 function avatarToneIndex(name: string): number {
@@ -362,9 +387,20 @@ function SidebarContent({
 interface ReleaseRowCardProps {
   item: Release;
   status: Status;
+  showDue?: boolean;
+  actionLabel?: string;
+  showStatusBadge?: boolean;
 }
 
-function ReleaseRowCard({ item, status }: ReleaseRowCardProps) {
+function ReleaseRowCard({
+  item,
+  status,
+  showDue = false,
+  actionLabel = 'Review',
+  showStatusBadge = true,
+}: ReleaseRowCardProps) {
+  const due = showDue ? getDueInfo(item.reviewDate) : null;
+
   return (
     <li className="list-row-item">
       <a className="list-row-link" href={`#/releases/${item.id}`}>
@@ -372,19 +408,39 @@ function ReleaseRowCard({ item, status }: ReleaseRowCardProps) {
         <div className="list-row-main">
           <div className="list-row-title">{item.title}</div>
           <div className="list-row-meta">
+            <span className="priority-text" data-priority={item.priority}>
+              {item.priority}
+            </span>
+            <span className="meta-sep" aria-hidden="true">·</span>
             <span>{item.area}</span>
             <span className="meta-sep" aria-hidden="true">·</span>
             <span>{item.owner}</span>
             <span className="meta-sep" aria-hidden="true">·</span>
             <span className="release-code">{item.id}</span>
-            <span className="meta-sep" aria-hidden="true">·</span>
-            <span><DateLabel date={item.reviewDate} /></span>
+            {!due && (
+              <>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span><DateLabel date={item.reviewDate} /></span>
+              </>
+            )}
           </div>
         </div>
         <div className="list-row-aside">
-          <StatusBadge status={status} showIcon={status === 'Changes requested'} />
+          {due ? (
+            <span
+              className="due-badge"
+              data-overdue={due.isOverdue ? 'true' : undefined}
+              data-soon={due.isSoon ? 'true' : undefined}
+            >
+              {due.label}
+            </span>
+          ) : (
+            showStatusBadge && (
+              <StatusBadge status={status} showIcon={status === 'Changes requested'} />
+            )
+          )}
           <span className="row-action-chip" aria-hidden="true">
-            Review
+            {actionLabel}
             <ChevronRightIcon size={13} />
           </span>
         </div>
@@ -532,15 +588,17 @@ function App() {
     return matchesStatus && text.includes(query);
   });
 
-  const needsAttentionReleases = releases.filter((item) => {
-    const st = currentStatus(item, reviews);
-    return st === 'Changes requested' || st === 'Pending review';
-  });
+  const pendingReviewReleases = releases
+    .filter((item) => currentStatus(item, reviews) === 'Pending review')
+    .sort(compareReleases);
 
-  const otherReleases = releases.filter((item) => {
-    const st = currentStatus(item, reviews);
-    return st === 'Draft' || st === 'Approved';
-  });
+  const waitingOnOwnerReleases = releases
+    .filter((item) => currentStatus(item, reviews) === 'Changes requested')
+    .sort(compareReleases);
+
+  const draftReleases = releases
+    .filter((item) => currentStatus(item, reviews) === 'Draft')
+    .sort(compareReleases);
 
   useEffect(() => {
     if (release) {
@@ -890,28 +948,30 @@ function App() {
                       </section>
                     ) : (
                       <>
-                        <section className="feed-section" aria-label="Needs review">
+                        <section className="feed-section" aria-label="Needs your review">
                           <div className="section-heading-row">
                             <div className="section-heading-left">
-                              <ChangesIcon size={16} className="section-icon-amber" />
-                              <h2>Needs attention</h2>
-                              <span className="count-pill count-pill-amber">
-                                {needsAttentionReleases.length}
+                              <PendingIcon size={16} className="section-icon-indigo" />
+                              <h2>Needs your review</h2>
+                              <span className="count-pill count-pill-indigo">
+                                {pendingReviewReleases.length}
                               </span>
                             </div>
                             <a className="section-link" href="#/status/pending-review">
-                              <span>Open queue</span>
+                              <span>View queue</span>
                               <ArrowRightIcon size={13} />
                             </a>
                           </div>
 
-                          {needsAttentionReleases.length > 0 ? (
+                          {pendingReviewReleases.length > 0 ? (
                             <ul className="card list-card">
-                              {needsAttentionReleases.map((item) => (
+                              {pendingReviewReleases.map((item) => (
                                 <ReleaseRowCard
                                   key={item.id}
                                   item={item}
-                                  status={currentStatus(item, reviews)}
+                                  status="Pending review"
+                                  showDue
+                                  actionLabel="Review"
                                 />
                               ))}
                             </ul>
@@ -919,35 +979,75 @@ function App() {
                             <div className="card empty-state compact-empty">
                               <p className="empty-title">All caught up</p>
                               <p className="empty-subtitle">
-                                No proposals are waiting for review or changes right now.
+                                No proposals are waiting for your review right now.
                               </p>
                             </div>
                           )}
                         </section>
 
-                        <section className="feed-section" aria-label="Drafts and approved releases">
+                        <section className="feed-section" aria-label="Waiting on owner">
                           <div className="section-heading-row">
                             <div className="section-heading-left">
-                              <ApprovedIcon size={16} className="section-icon-green" />
-                              <h2>Drafts &amp; approved</h2>
-                              <span className="count-pill">{otherReleases.length}</span>
+                              <ChangesIcon size={16} className="section-icon-amber" />
+                              <h2>Waiting on owner</h2>
+                              <span className="count-pill count-pill-amber">
+                                {waitingOnOwnerReleases.length}
+                              </span>
                             </div>
-                            <a className="section-link" href="#/all">
-                              <span>Open board</span>
+                            <a className="section-link" href="#/status/changes-requested">
+                              <span>View all</span>
                               <ArrowRightIcon size={13} />
                             </a>
                           </div>
 
-                          {otherReleases.length > 0 && (
+                          {waitingOnOwnerReleases.length > 0 ? (
                             <ul className="card list-card">
-                              {otherReleases.map((item) => (
+                              {waitingOnOwnerReleases.map((item) => (
                                 <ReleaseRowCard
                                   key={item.id}
                                   item={item}
-                                  status={currentStatus(item, reviews)}
+                                  status="Changes requested"
+                                  actionLabel="Review"
                                 />
                               ))}
                             </ul>
+                          ) : (
+                            <div className="card empty-state compact-empty">
+                              <p className="empty-subtitle">
+                                No releases are waiting on owner updates.
+                              </p>
+                            </div>
+                          )}
+                        </section>
+
+                        <section className="feed-section" aria-label="Drafts">
+                          <div className="section-heading-row">
+                            <div className="section-heading-left">
+                              <DraftIcon size={16} className="section-icon-muted" />
+                              <h2>Drafts</h2>
+                              <span className="count-pill">{draftReleases.length}</span>
+                            </div>
+                            <a className="section-link" href="#/status/drafts">
+                              <span>View drafts</span>
+                              <ArrowRightIcon size={13} />
+                            </a>
+                          </div>
+
+                          {draftReleases.length > 0 ? (
+                            <ul className="card list-card">
+                              {draftReleases.map((item) => (
+                                <ReleaseRowCard
+                                  key={item.id}
+                                  item={item}
+                                  status="Draft"
+                                  actionLabel="Open"
+                                />
+                              ))}
+                            </ul>
+                          ) : (
+                            <div className="card empty-state compact-empty">
+                              <p className="empty-subtitle">No draft proposals right now.</p>
+                            </div>
                           )}
                         </section>
                       </>
@@ -958,11 +1058,8 @@ function App() {
                     <section className="card side-card">
                       <div className="section-heading-row side-card-heading">
                         <div className="section-heading-left">
-                          <PendingIcon size={15} className="section-icon-muted" />
-                          <h2>Ready to review</h2>
-                          <span className="count-pill">
-                            {counts['Pending review'] + counts['Changes requested']}
-                          </span>
+                          <h2>Review status</h2>
+                          <span className="count-pill">{releases.length}</span>
                         </div>
                       </div>
 
@@ -1163,13 +1260,46 @@ function ReleaseDetail({ release }: { release: Release }) {
   const reviewHistory = reviews[release.id] ?? [];
   const activeStatus = currentStatus(release, reviews);
   const allComments = [...release.comments, ...reviewHistory];
+  const latestReview = reviewHistory.at(-1) ?? null;
+  const isDecided = activeStatus === 'Approved' || activeStatus === 'Changes requested';
+  const due = activeStatus === 'Pending review' ? getDueInfo(release.reviewDate) : null;
+
+  const nextPending = releases
+    .filter((item) => item.id !== release.id && currentStatus(item, reviews) === 'Pending review')
+    .sort(compareReleases)[0] ?? null;
 
   const [comment, setComment] = useState('');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState<{ text: string; tone: Decision } | null>(null);
+  const [isChanging, setIsChanging] = useState(false);
+  const [pendingDecision, setPendingDecision] = useState<{
+    decision: Decision;
+    text: string;
+  } | null>(null);
+  const [justDecided, setJustDecided] = useState<Decision | null>(null);
   const commentInput = useRef<HTMLTextAreaElement>(null);
+  const decisionRef = useRef<HTMLElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const savedBannerRef = useRef<HTMLDivElement>(null);
 
-  function submitReview(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (pendingDecision) {
+      confirmRef.current?.focus();
+    }
+  }, [pendingDecision]);
+
+  useEffect(() => {
+    if (justDecided && !pendingDecision && !isChanging) {
+      savedBannerRef.current?.focus();
+    }
+  }, [justDecided, pendingDecision, isChanging]);
+
+  useEffect(() => {
+    if (isChanging && !pendingDecision) {
+      commentInput.current?.focus();
+    }
+  }, [isChanging, pendingDecision]);
+
+  function requestConfirmation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const button = (event.nativeEvent as SubmitEvent).submitter;
     if (!(button instanceof HTMLButtonElement)) return;
@@ -1178,19 +1308,31 @@ function ReleaseDetail({ release }: { release: Release }) {
     const text = comment.trim();
     if (decision === 'Changes requested' && !text) {
       setError('Enter a comment explaining what needs to change.');
-      setNotice(null);
+      setJustDecided(null);
       commentInput.current?.focus();
       return;
     }
 
-    recordReview(release.id, decision, text);
+    setError('');
+    setPendingDecision({ decision, text });
+  }
+
+  function confirmDecision() {
+    if (!pendingDecision) return;
+    recordReview(release.id, pendingDecision.decision, pendingDecision.text);
+    setJustDecided(pendingDecision.decision);
+    setPendingDecision(null);
     setComment('');
     setError('');
-    setNotice({
-      text: decision === 'Approved' ? 'Release approved.' : 'Changes requested.',
-      tone: decision,
-    });
+    setIsChanging(false);
   }
+
+  function jumpToDecision() {
+    decisionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    decisionRef.current?.focus({ preventScroll: true });
+  }
+
+  const showDecisionForm = !isDecided || isChanging;
 
   return (
     <>
@@ -1201,15 +1343,30 @@ function ReleaseDetail({ release }: { release: Release }) {
           <span className="priority-text" data-priority={release.priority}>
             {release.priority} priority
           </span>
+          {due && (
+            <span
+              className="due-badge"
+              data-overdue={due.isOverdue ? 'true' : undefined}
+              data-soon={due.isSoon ? 'true' : undefined}
+            >
+              {due.label}
+            </span>
+          )}
         </div>
         <h1 tabIndex={-1}>{release.title}</h1>
         <p className="detail-description">{release.description}</p>
+        <div className="mobile-jump-wrap">
+          <button type="button" className="btn btn-primary mobile-jump-btn" onClick={jumpToDecision}>
+            <span>Go to decision</span>
+            <ChevronDownIcon size={14} />
+          </button>
+        </div>
       </header>
 
       <div className="detail-grid">
-        <div className="detail-column">
-          <section className="card detail-card">
-            <h2>Release context</h2>
+        <div className="detail-main-column">
+          <section className="card detail-card" aria-labelledby="context-heading">
+            <h2 id="context-heading">Release context</h2>
             <p className="detail-prose">{release.context}</p>
             <dl className="metadata-grid">
               <div>
@@ -1236,77 +1393,41 @@ function ReleaseDetail({ release }: { release: Release }) {
             </dl>
           </section>
 
-          <section className="card detail-card">
+          <section className="card detail-card" aria-labelledby="preview-heading">
             <div className="card-heading-row">
-              <h2>Proposed change preview</h2>
-              <span className="quiet-label">Static mockup</span>
+              <h2 id="preview-heading">Proposed change preview</h2>
+              <span className="mockup-label">Mockup · not interactive</span>
             </div>
-            <figure className="preview-frame">
-              <figcaption className="preview-header">{release.preview.title}</figcaption>
-              <dl className="preview-rows">
-                {release.preview.rows.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <div className="preview-footer">
-                <span className="preview-action">{release.preview.action}</span>
+            <div className="mockup-shell" aria-label="Non-interactive preview mockup">
+              <div className="mockup-chrome" aria-hidden="true">
+                <div className="mockup-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="mockup-banner">Static mockup · preview only</span>
               </div>
-            </figure>
-          </section>
-        </div>
-
-        <div className="detail-column">
-          <section className="card detail-card">
-            <h2>Review release</h2>
-            <form className="review-form" onSubmit={submitReview}>
-              <label htmlFor="review-comment">Review comment</label>
-              <textarea
-                id="review-comment"
-                ref={commentInput}
-                rows={4}
-                maxLength={1000}
-                placeholder="Share feedback or note what looks ready to ship…"
-                value={comment}
-                onChange={(event) => {
-                  setComment(event.target.value);
-                  if (event.target.value.trim()) setError('');
-                }}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'comment-hint comment-error' : 'comment-hint'}
-              />
-              <div className="textarea-meta">
-                <p id="comment-hint" className="field-hint">
-                  A comment is required when requesting changes.
-                </p>
-                <span className="char-count">{comment.length} / 1000</span>
-              </div>
-              {error && (
-                <p id="comment-error" className="field-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="review-actions">
-                <button className="btn btn-primary" type="submit" value="Approved">
-                  Approve
-                </button>
-                <button className="btn btn-secondary" type="submit" value="Changes requested">
-                  Request changes
-                </button>
-              </div>
-              {notice && (
-                <p className="review-notice" data-tone={notice.tone} role="status">
-                  {notice.text}
-                </p>
-              )}
-            </form>
+              <figure className="preview-frame" aria-disabled="true">
+                <figcaption className="preview-header">{release.preview.title}</figcaption>
+                <dl className="preview-rows">
+                  {release.preview.rows.map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="preview-footer">
+                  <span className="preview-action">{release.preview.action}</span>
+                  <span className="preview-disabled-note">Disabled in preview</span>
+                </div>
+              </figure>
+            </div>
           </section>
 
-          <section className="card detail-card">
+          <section className="card detail-card" aria-labelledby="comments-heading">
             <div className="card-heading-row">
-              <h2>Review comments</h2>
+              <h2 id="comments-heading">Review comments</h2>
               <span className="count-pill">{allComments.length}</span>
             </div>
             <ol className="comment-list">
@@ -1332,6 +1453,171 @@ function ReleaseDetail({ release }: { release: Release }) {
             </ol>
           </section>
         </div>
+
+        <aside className="detail-decision-column">
+          <section
+            id="decision-panel"
+            ref={decisionRef}
+            tabIndex={-1}
+            className="card detail-card decision-card"
+            aria-labelledby="decision-heading"
+          >
+            <div className="card-heading-row">
+              <h2 id="decision-heading">Decision</h2>
+              <StatusBadge status={activeStatus} showIcon={activeStatus === 'Changes requested'} />
+            </div>
+
+            {justDecided && !pendingDecision && !isChanging && (
+              <div
+                ref={savedBannerRef}
+                tabIndex={-1}
+                className="decision-saved-banner"
+                data-tone={justDecided}
+                role="status"
+              >
+                <p className="decision-saved-text">
+                  {justDecided === 'Approved' ? 'Release approved.' : 'Changes requested.'}
+                </p>
+                {nextPending ? (
+                  <a className="btn btn-primary next-pending-btn" href={`#/releases/${nextPending.id}`}>
+                    <span>Review next pending release</span>
+                    <ArrowRightIcon size={14} />
+                  </a>
+                ) : (
+                  <a className="section-link" href="#/">
+                    <span>All pending releases reviewed — back to overview</span>
+                    <ArrowRightIcon size={13} />
+                  </a>
+                )}
+                {nextPending && (
+                  <p className="next-pending-meta">
+                    Up next: <span className="release-code">{nextPending.id}</span> · {nextPending.title}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {pendingDecision ? (
+              <div
+                ref={confirmRef}
+                tabIndex={-1}
+                className="confirm-panel"
+                role="region"
+                aria-label="Confirm review decision"
+              >
+                <p className="confirm-title">
+                  {pendingDecision.decision === 'Approved'
+                    ? 'Confirm approval?'
+                    : 'Confirm requesting changes?'}
+                </p>
+                <p className="confirm-subtitle">
+                  {pendingDecision.decision === 'Approved'
+                    ? 'This will mark the release as Approved.'
+                    : 'This will mark the release as Changes requested and save your comment.'}
+                </p>
+                {pendingDecision.text && (
+                  <blockquote className="confirm-comment">{pendingDecision.text}</blockquote>
+                )}
+                <div className="confirm-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={confirmDecision}
+                  >
+                    {pendingDecision.decision === 'Approved'
+                      ? 'Confirm approve'
+                      : 'Confirm request changes'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setPendingDecision(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : showDecisionForm ? (
+              <form className="review-form" onSubmit={requestConfirmation}>
+                <label htmlFor="review-comment">Review comment</label>
+                <textarea
+                  id="review-comment"
+                  ref={commentInput}
+                  rows={4}
+                  maxLength={1000}
+                  placeholder="Share feedback or note what looks ready to ship…"
+                  value={comment}
+                  onChange={(event) => {
+                    setComment(event.target.value);
+                    if (event.target.value.trim()) setError('');
+                  }}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? 'comment-hint comment-error' : 'comment-hint'}
+                />
+                <div className="textarea-meta">
+                  <p id="comment-hint" className="field-hint">
+                    A comment is required when requesting changes.
+                  </p>
+                  <span className="char-count">{comment.length} / 1000</span>
+                </div>
+                {error && (
+                  <p id="comment-error" className="field-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <div className="review-actions">
+                  <button className="btn btn-primary" type="submit" value="Approved">
+                    Approve
+                  </button>
+                  <button className="btn btn-secondary" type="submit" value="Changes requested">
+                    Request changes
+                  </button>
+                </div>
+                {isDecided && isChanging && (
+                  <button
+                    type="button"
+                    className="clear-link-btn cancel-change-btn"
+                    onClick={() => {
+                      setIsChanging(false);
+                      setError('');
+                      setComment('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </form>
+            ) : (
+              <div className="decided-state">
+                <p className="decided-copy">
+                  {latestReview ? (
+                    <>
+                      Decided by <strong>{latestReview.author}</strong> on{' '}
+                      <DateLabel date={latestReview.date} />.
+                    </>
+                  ) : (
+                    <>
+                      Current status is <strong>{activeStatus}</strong>.
+                    </>
+                  )}
+                </p>
+                {latestReview?.text && (
+                  <blockquote className="confirm-comment">{latestReview.text}</blockquote>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setIsChanging(true);
+                    setJustDecided(null);
+                  }}
+                >
+                  Change decision
+                </button>
+              </div>
+            )}
+          </section>
+        </aside>
       </div>
     </>
   );
