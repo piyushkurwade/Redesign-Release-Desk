@@ -2,7 +2,7 @@
  
 Release Desk lets a fictional product team review proposed releases. This is my redesign of the [Neander design engineering starter](https://github.com/neanderhq/neander-design-engineering-assignment), built with React, TypeScript, Vite and local demo data.
  
-**Live app:** https://release-desk-jet.vercel.app
+**Live app:** [Live App](https://redesign-release-desk.vercel.app/#/)
  
 ## Problems I found
  
