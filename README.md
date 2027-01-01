@@ -26,17 +26,16 @@ Release Desk lets a fictional product team review proposed releases. This is my 
  
 - **Google AI Studio:** generating and editing the code
 - **Claude:** planning, writing prompts and drafting this README
-- **Design reference:** a Linear design analysis file ([ADD SOURCE LINK]), adapted from its dark marketing style to a light product interface. This project is not affiliated with Linear.
-- **Outside help:** [ADD ANY OTHER HELP, OR WRITE "None"]
+- **Design reference:** a Linear design analysis file (https://getdesign.md/linear.app/design-md), adapted from its dark marketing style to a light product interface. This project is not affiliated with Linear.
+- **Outside help:** NONE
  
 ## Unfinished, and what I would do next
  
 - Add a sort control to the full release list
 - Add a quick undo after a decision
 - Test with real reviewers and a screen reader
-- [ADD ANYTHING THAT IS BROKEN OR MISSING]
  
-**Time spent:** [ADD HOURS]
+**Time spent:** 5 hours
  
 ## Run locally
  
